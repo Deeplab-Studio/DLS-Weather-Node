@@ -210,6 +210,20 @@ erişilebilen yüzey PIN korumalı web arayüzüdür.
 - Batarya voltajı 8 ADC örneğinin ortalamasıdır; yüzde değeri ekran alt bilgisinde ve web arayüzünde
   gösterilir.
 
+## 📴 Çevrimdışı Tampon
+
+İnternet yoksa (elektrik kesintisi, Wi-Fi arızası, modem çöktü) ölçüm kaybolmaz. Cihaz son **8
+ölçümü** NVS'te tutar (dosya sistemi gerekmez) ve bağlantı gelince hepsini tek istekte
+`POST /v1/ingest/batch` ucuna `{"records":[...]}` olarak gönderir.
+
+- Mevcut ölçüm gönderimden *önce* tampona yazılır; tampon yalnızca 2xx yanıttan sonra temizlenir.
+  Başarısız gönderim veri kaybına yol açmaz.
+- Tampon dolduğunda en eski kayıt düşer (en yeni 8 tutulur) — 8 × 15 dk ≈ 2 sa, 8 × 30 dk ≈ 4 sa.
+- Tampondan gelen kayıtlar özgün zaman damgasıyla saklanır. Sunucu bu kayıtlar için **alarm,
+  APRS/Windy push ve webhook göndermez**: 2 saat önceki ölçüm "şimdi" gibi yayımlanmamalı.
+- Aynı zaman damgası sunucuda yok sayılır; tekrar deneme ikinci satır oluşturmaz.
+- Eski firmware'deki cihazlar `POST /v1/ingest/weather` kullanmaya devam eder; o uç değişmedi.
+
 ---
 
 ## 🔗 DLS Weather API'sini Kendi Projelerinizde Kullanma

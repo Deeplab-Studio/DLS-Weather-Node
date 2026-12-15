@@ -1,5 +1,7 @@
 #include <Wire.h>
 #include <ArduinoJson.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <esp_sleep.h>
 #include <esp_system.h>
 #include <driver/gpio.h>
@@ -11,6 +13,7 @@
 #include "NetworkManager/DLSNetwork.h"
 #include "Display/Display.h"
 #include "Config/Config.h"
+#include "OfflineQueue/OfflineQueue.h"
 #include "WebUI/WebUI.h"
 
 // --- NESNELER ---
@@ -18,6 +21,7 @@ Config config;
 Sensor sensorManager;
 DLSNetwork network;
 Display display;
+OfflineQueue offline;
 WebUI webui;
 
 // --- SON OKUNAN VERILER (ekran + web icin) ---
@@ -118,40 +122,117 @@ static void logSensorData() {
 // ---------------------------------------------------------------------------
 // Gonderim
 // ---------------------------------------------------------------------------
+/*
+  Yük (payload) JSON'u — alan adları DLSWeather kütüphanesiyle aynı.
+  Kütüphane tek kaydı /v1/ingest/weather'a atıyor; tampon/toplu gönderim
+  için aynı yapıyı burada da kuruyoruz (kütüphaneye dokunmadan).
+*/
+static String buildPayloadJson(unsigned long epoch) {
+    JsonDocument doc;
+    doc["stationId"] = config.getStationID();
+    doc["timestamp"] = epoch;
+
+    JsonObject location = doc["location"].to<JsonObject>();
+    location["lat"] = config.getLat();
+    location["lon"] = config.getLon();
+
+    bool hasEnv = false;
+    JsonObject env;
+    if (latestAir.valid) {
+        env = doc["environment"].to<JsonObject>();
+        hasEnv = true;
+        if (isfinite(latestAir.temperature)) env["temperature"] = latestAir.temperature;
+        if (isfinite(latestAir.humidity)) env["humidity"] = latestAir.humidity;
+        if (isfinite(latestAir.pressure)) env["pressure"] = latestAir.pressure;
+        if (isfinite(latestAir.gasResistance) && latestAir.gasResistance > 0)
+            env["air_quality"] = (int)(latestAir.gasResistance + 0.5f);
+    }
+    if (latestLight.valid && isfinite(latestLight.uvIndex)) {
+        if (!hasEnv) {
+            env = doc["environment"].to<JsonObject>();
+            hasEnv = true;
+        }
+        env["uv_index"] = latestLight.uvIndex;
+    }
+
+    if (latestWind.valid) {
+        JsonObject wind = doc["wind"].to<JsonObject>();
+        if (isfinite(latestWind.speed)) wind["speed"] = latestWind.speed;
+        if (isfinite(latestWind.direction)) wind["direction"] = latestWind.direction;
+    }
+
+    if (latestRain.valid) {
+        JsonObject rain = doc["rain"].to<JsonObject>();
+        if (isfinite(latestRain.rate)) rain["rate"] = latestRain.rate;
+        if (isfinite(latestRain.daily)) rain["daily"] = latestRain.daily;
+    }
+
+    if (battValid || battPct != -1) {
+        JsonObject power = doc["power"].to<JsonObject>();
+        if (battPct != -1) power["battery"] = battPct;
+        if (isfinite(battVoltage)) power["voltage"] = battVoltage;
+    }
+
+    String out;
+    serializeJson(doc, out);
+    return out;
+}
+
+static int postJson(const char* path, const String& body) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    client.setHandshakeTimeout(30);
+
+    HTTPClient http;
+    if (!http.begin(client, String("https://wx-api.dlab.tr") + path)) return -1;
+    http.addHeader("Content-Type", "application/json");
+    if (config.getAPIKey().length() > 0) http.addHeader("x-api-key", config.getAPIKey());
+
+    int code = http.POST(body);
+    if (code > 0) {
+        String resp = http.getString();
+        if (resp.length() && resp.length() < 200) Serial.println("[Send] " + resp);
+    }
+    http.end();
+    return code;
+}
+
 static bool sendWeather() {
     unsigned long epoch = network.getEpochTime();
     display.setStatus("Gonderiliyor");
     display.update();
 
-    // Her gonderimde yeni nesne: onceki okumadan kalan deger sizmaz.
-    DLSWeather dls(config.getStationID(), config.getAPIKey(), config.getLat(), config.getLon());
-
-    if (latestAir.valid) {
-        if (isfinite(latestAir.temperature)) dls.temperature(latestAir.temperature);
-        if (isfinite(latestAir.humidity)) dls.humidity(latestAir.humidity);
-        if (isfinite(latestAir.pressure)) dls.pressure(latestAir.pressure);
-        if (isfinite(latestAir.gasResistance) && latestAir.gasResistance > 0)
-            dls.airQuality((int)(latestAir.gasResistance + 0.5f)); // kOhm
-    }
-    if (latestLight.valid && isfinite(latestLight.uvIndex)) dls.uvIndex(latestLight.uvIndex);
-    if (latestWind.valid) {
-        if (isfinite(latestWind.speed)) dls.windSpeed(latestWind.speed);
-        if (isfinite(latestWind.direction)) dls.windDirection(latestWind.direction);
-    }
-    if (latestRain.valid) {
-        if (isfinite(latestRain.rate)) dls.rainRate(latestRain.rate);
-        if (isfinite(latestRain.daily)) dls.rainDaily(latestRain.daily);
-    }
-    if (battValid) {
-        dls.battery(battPct);
-        dls.voltage(battVoltage);
+    /*
+      Gecerli zaman yoksa kayit damgalanamaz -> tampona da yazilmaz, sunucu da
+      kabul etmez. Eskiden oldugu gibi basarisiz doneriz (3 deneme sonra uyku).
+    */
+    if (epoch == 0) {
+        Serial.println("[Send] HATA: saat yok (NTP), gonderim atlandi.");
+        display.setStatus("Saat yok", true);
+        webui.setSendStatus("Saat yok");
+        return false;
     }
 
-    bool ok = dls.send(epoch);
-    int code = dls.getLastCode();
+    /*
+      Mevcut olcum de tampona girer: boylece tek bir gonderim yolu var
+      (tampon + yeni kayit = 1..8 kayit). Basarisizlikta kayit yerinde kalir.
+    */
+    String current = buildPayloadJson(epoch);
+    offline.push(current, epoch);
 
-    if (ok) {
-        Serial.printf("[Send] OK (HTTP %d) epoch=%lu\n", code, epoch);
+    String body = "{\"records\":[";
+    for (uint8_t i = 0; i < offline.count(); i++) {
+        if (i) body += ',';
+        body += offline.item(i);
+    }
+    body += "]}";
+
+    int code = postJson("/v1/ingest/batch", body);
+
+    if (code >= 200 && code < 300) {
+        Serial.printf("[Send] OK (HTTP %d) %u kayit gonderildi, epoch=%lu\n",
+                      code, offline.count(), epoch);
+        offline.clear();
         display.setStatus("Gonderildi");
         webui.setSendStatus("OK " + String(code));
         lastSendEpoch = epoch;
@@ -160,8 +241,9 @@ static bool sendWeather() {
         return true;
     }
 
-    String errText = !network.isConnected() ? String("WiFi yok") : (code > 0 ? "HTTP " + String(code) : "Baglanti hatasi");
-    Serial.println("[Send] HATA: " + errText);
+    String errText = !network.isConnected() ? String("WiFi yok")
+                                            : (code > 0 ? "HTTP " + String(code) : "Baglanti hatasi");
+    Serial.printf("[Send] HATA: %s (tamponda %u kayit)\n", errText.c_str(), offline.count());
     display.setStatus(errText, true);
     webui.setSendStatus(errText);
     return false;
@@ -203,6 +285,7 @@ void setup() {
     delay(isFromSleep ? 500 : 1200);
 
     config.begin();
+    offline.begin(); // cevrimdisi tampon (NVS) — ayarlardan sonra acilir
 
     Serial.println("\n=============================");
     Serial.println("  DLS Weather Node " DLS_FW_VERSION);

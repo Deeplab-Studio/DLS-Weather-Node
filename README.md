@@ -210,6 +210,20 @@ network-facing surface and is PIN protected.
 - Battery voltage is averaged over 8 ADC samples; the percentage is shown in the screen footer and
   in the web UI.
 
+## 📴 Offline Buffering
+
+If the uplink is down (power cut, Wi-Fi outage, dead router) the reading is not lost. The node
+keeps the last **8 readings** in NVS (no filesystem needed) and, on the next successful connection,
+posts them all in one request to `POST /v1/ingest/batch` as `{"records":[...]}`.
+
+- The current reading is written to the buffer *before* sending; the buffer is cleared only after a
+  2xx response, so a failed send costs nothing.
+- When full, the oldest entry is dropped (newest 8 kept) — 8 × 15 min ≈ 2 h, 8 × 30 min ≈ 4 h.
+- Backfilled records are stored with their original timestamp. The server **skips alerts, APRS/Windy
+  push and webhooks** for them: a 2-hour-old reading must not be published as "now".
+- Duplicate timestamps are ignored server-side, so a retry cannot create a second row.
+- Devices running older firmware keep using `POST /v1/ingest/weather`; that endpoint is unchanged.
+
 ---
 
 ## 🔗 Using DLS Weather API in Other Projects
