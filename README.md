@@ -102,7 +102,7 @@ Each build copies `bootloader.bin`, `partitions.bin` (and `boot_app0.bin` when t
 an `otadata` section — see `copy_firmware.py`) plus `firmware.bin` into `docs/firmware/<env>/` and
 regenerates `manifest.json` / `manifest_update.json` for the web installer.
 
-Browser installer: **https://deeplab-studio.github.io/DLS-Weather-Node/**
+Browser installer: **https://wx.dlab.tr/flasher/**
 
 - **Full install** – erases flash, then configure over USB.
 - **Update only** – writes `firmware.bin` at `0x10000`, keeps Wi-Fi/API settings.
@@ -131,9 +131,9 @@ Copy and securely store your generated API key.
 
 ---
 
-## [⚙️ Installing DLS Weather Node on ESP32](https://deeplab-studio.github.io/DLS-Weather-Node/)
+## [⚙️ Installing DLS Weather Node on ESP32](https://wx.dlab.tr/flasher/)
 
-### [1️⃣ Step – Open the Installer](https://deeplab-studio.github.io/DLS-Weather-Node/)
+### [1️⃣ Step – Open the Installer](https://wx.dlab.tr/flasher/)
 
 ![Configuration](docs/images/img5.png)
 
@@ -294,7 +294,31 @@ src/
 variants/<board>/          variant.h pin map + PlatformIO env
 include/version.h          single firmware version source
 docs/                      GitHub Pages web installer + prebuilt binaries
+scripts/release.py         builds every target, packages release/firmware/v<ver>/
 ```
+
+---
+
+## 📦 Releasing a New Version
+
+Version lives in one place: `include/version.h` (`DLS_FW_VERSION`). Bump it, then:
+
+```bash
+python3 scripts/release.py            # build 5 targets, package into release/
+python3 scripts/release.py --deploy   # + rsync to wx.dlab.tr/flasher
+```
+
+`release.py` writes `release/firmware/v<ver>/<env>/` (manifest + bins) and updates
+`release/firmware/index.json`, which is what the version dropdown on the
+installer reads. The last 8 versions are kept on the server, so people can
+flash an older build if a new one misbehaves.
+
+Why self-hosted instead of GitHub release assets: GitHub release downloads send
+no `Access-Control-Allow-Origin` header, so the installer page cannot `fetch()`
+a manifest from there. The installer and firmware sit on the same origin.
+
+Git tag + GitHub release are still useful as an archive for manual downloads;
+that part is a manual step after `release.py` (`.github/workflows` not wired yet).
 
 ---
 

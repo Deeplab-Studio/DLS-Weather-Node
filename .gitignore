@@ -15,3 +15,6 @@ __pycache__/
 *.py[cod]
 
 # Not: docs/firmware/*.bin web installer icin bilerek takip edilir.
+
+# release çıktısı
+release/

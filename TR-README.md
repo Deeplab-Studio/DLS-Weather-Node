@@ -102,7 +102,7 @@ Her derleme sonunda `bootloader.bin`, `partitions.bin` (bölüm tablosunda `otad
 `boot_app0.bin` de) ve `firmware.bin` dosyaları `docs/firmware/<env>/` altına kopyalanır;
 `manifest.json` ve `manifest_update.json` yeniden üretilir.
 
-Tarayıcıdan yükleme: **https://deeplab-studio.github.io/DLS-Weather-Node/**
+Tarayıcıdan yükleme: **https://wx.dlab.tr/flasher/**
 
 - **Tam kurulum** – flash'ı siler, sonrasında USB üzerinden ayar yapılır.
 - **Sadece güncelle** – `firmware.bin`'i `0x10000` adresine yazar, Wi-Fi/API ayarları korunur.
@@ -131,9 +131,9 @@ Tarayıcıdan yükleme: **https://deeplab-studio.github.io/DLS-Weather-Node/**
 
 ---
 
-## [⚙️ DLS Weather Node'u ESP32'ye Kurma](https://deeplab-studio.github.io/DLS-Weather-Node/)
+## [⚙️ DLS Weather Node'u ESP32'ye Kurma](https://wx.dlab.tr/flasher/)
 
-### [1️⃣ Adım – Yükleyiciyi Aç](https://deeplab-studio.github.io/DLS-Weather-Node/)
+### [1️⃣ Adım – Yükleyiciyi Aç](https://wx.dlab.tr/flasher/)
 
 ![Yükleyici](docs/images/img5.png)
 
@@ -295,7 +295,32 @@ src/
 variants/<kart>/           variant.h pin haritası + PlatformIO ortamı
 include/version.h          tek yazılım sürümü kaynağı
 docs/                      GitHub Pages web yükleyici + hazır binary'ler
+scripts/release.py         tüm hedefleri derler, release/firmware/v<surum>/ paketler
 ```
+
+---
+
+## 📦 Yeni Sürüm Yayınlama
+
+Sürüm tek yerde durur: `include/version.h` (`DLS_FW_VERSION`). Değeri artır, sonra:
+
+```bash
+python3 scripts/release.py            # 5 hedefi derle, release/ altına paketle
+python3 scripts/release.py --deploy   # + wx.dlab.tr/flasher adresine rsync
+```
+
+`release.py`, `release/firmware/v<surum>/<env>/` dizinini (manifest + binary)
+yazar ve `release/firmware/index.json` dosyasını günceller. Yükleyicideki sürüm
+seçici bu dosyayı okur. Sunucuda son 8 sürüm saklanır; yeni sürüm sorun
+çıkarırsa eski sürüme dönülebilir.
+
+Firmware neden GitHub release'inden değil de kendi sunucumuzdan geliyor:
+GitHub release indirmelerinde `Access-Control-Allow-Origin` başlığı yok, bu
+yüzden yükleyici sayfası manifest'i oradan `fetch()` ile çekemiyor. Sayfa ve
+firmware aynı origin'de durunca bu sorun kalkıyor.
+
+Git tag + GitHub release yine de yararlıdır (elle indirmek için arşiv); o adım
+`release.py` sonrasında elle yapılır (`.github/workflows` henüz bağlanmadı).
 
 ---
 
