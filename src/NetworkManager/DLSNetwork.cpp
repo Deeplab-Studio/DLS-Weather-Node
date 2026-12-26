@@ -1,4 +1,5 @@
 #include "DLSNetwork.h"
+#include <esp_netif.h>
 
 /*
   NTP sunuculari: once IP ile (DNS gerekmez), en sonda isim.
@@ -61,6 +62,22 @@ void DLSNetwork::onWiFiEvent(WiFiEvent_t event) {
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
             Serial.print("[WiFi] IP: ");
             Serial.println(WiFi.localIP());
+            /*
+              Router DNS'i (Vodafone) ara sira cevap vermiyor: "DNS Failed for
+              wx-api.dlab.tr". DHCP'den gelen DNS yerine genel DNS kullaniyoruz;
+              boylece gonderim router DNS'ine bagli kalmiyor.
+            */
+            {
+                esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+                if (netif) {
+                    esp_netif_dns_info_t dns;
+                    dns.ip.type = ESP_IPADDR_TYPE_V4;
+                    dns.ip.u_addr.ip4.addr = (uint32_t)IPAddress(1, 1, 1, 1);
+                    esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns);
+                    dns.ip.u_addr.ip4.addr = (uint32_t)IPAddress(8, 8, 8, 8);
+                    esp_netif_set_dns_info(netif, ESP_NETIF_DNS_BACKUP, &dns);
+                }
+            }
             break;
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
             Serial.println("[WiFi] Baglanti koptu.");

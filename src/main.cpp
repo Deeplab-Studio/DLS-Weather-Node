@@ -184,7 +184,34 @@ static int postJson(const char* path, const String& body) {
     client.setHandshakeTimeout(30);
 
     HTTPClient http;
-    if (!http.begin(client, String("https://wx-api.dlab.tr") + path)) return -1;
+    IPAddress apiIp;
+    bool dnsOk = false;
+    // Router DNS'i ara sira cevap vermiyor; 3 kez dene, olmazsa IP'ye dus.
+    for (int i = 0; i < 3 && !dnsOk; i++) {
+        dnsOk = WiFi.hostByName("wx-api.dlab.tr", apiIp);
+        if (!dnsOk) delay(300);
+    }
+
+    if (dnsOk) {
+        if (!http.begin(client, String("https://wx-api.dlab.tr") + path)) return -1;
+    } else {
+        /*
+          DNS hic yoksa Cloudflare IP'lerine dogrudan baglan. SNI ve Host
+          basligi yine wx-api.dlab.tr (sertifika zaten dogrulanmiyor, setInsecure).
+          104.21.82.238 / 172.67.209.73 = wx-api.dlab.tr (Cloudflare).
+        */
+        static const IPAddress YEDEK_IP[] = {IPAddress(104, 21, 82, 238), IPAddress(172, 67, 209, 73)};
+        bool baglandi = false;
+        for (unsigned i = 0; i < sizeof(YEDEK_IP) / sizeof(YEDEK_IP[0]) && !baglandi; i++) {
+            if (client.connect(YEDEK_IP[i], 443, "wx-api.dlab.tr", NULL, NULL, NULL)) {
+                baglandi = true;
+                Serial.println("[Send] DNS yok, yedek IP ile baglandi: " + YEDEK_IP[i].toString());
+            }
+        }
+        if (!baglandi) return -1;
+        if (!http.begin(client, "wx-api.dlab.tr", 443, path, true)) return -1;
+    }
+
     http.addHeader("Content-Type", "application/json");
     if (config.getAPIKey().length() > 0) http.addHeader("x-api-key", config.getAPIKey());
 
