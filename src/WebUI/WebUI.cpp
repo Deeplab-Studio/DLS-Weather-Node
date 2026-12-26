@@ -30,8 +30,8 @@ String WebUI::esc(const String &in) {
 
 String WebUI::intervalOptions(int current) {
     // Sunucu en sik 15 dakikada bir veri kabul eder (ingest.controller 15 dk kurali).
-    // 5/10 dk secenekleri 429 hatasi uretiyordu, bu yuzden listeden cikarildi.
-    static const int vals[] = {15, 30, 60, 120, 240};
+    // Sadece 15 ve 30 dk sunulur; 5/10 dk 429 uretiyordu.
+    static const int vals[] = {15, 30};
     String out;
     bool found = false;
     for (unsigned i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
