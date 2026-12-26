@@ -1,7 +1,21 @@
 #include "DLSNetwork.h"
 
+/*
+  NTP sunuculari: once IP ile (DNS gerekmez), en sonda isim.
+  "could not get host from dns" hatasi (gecici DNS sorunu) saati alinamaz
+  hale getiriyordu; saat olmayinca kayit gonderilemiyor (main.cpp sendWeather).
+  IP'ler: 162.159.200.1 = time.cloudflare.com, 216.239.35.0 = time.google.com
+*/
+static const char *const NTP_SUNUCULARI[] = {
+    "162.159.200.1",
+    "216.239.35.0",
+    "162.159.200.123",
+    "pool.ntp.org",
+};
+static const uint8_t NTP_SUNUCU_SAYISI = sizeof(NTP_SUNUCULARI) / sizeof(NTP_SUNUCULARI[0]);
+
 DLSNetwork::DLSNetwork() {
-    _timeClient = new NTPClient(_ntpUDP, "pool.ntp.org", 0, 60000);
+    _timeClient = new NTPClient(_ntpUDP, NTP_SUNUCULARI[0], 0, 60000);
     _lastReconnectAttempt = 0;
     _ledPin = -1;
     _txPower = WIFI_POWER_8_5dBm;
@@ -108,9 +122,13 @@ void DLSNetwork::update() {
             static unsigned long lastNtpRetry = 0;
             if (millis() - lastNtpRetry > 2000) {
                 lastNtpRetry = millis();
-                _timeClient->forceUpdate();
-                if (timeSynced()) {
-                    Serial.println("[NTP] Zaman alindi: " + _timeClient->getFormattedTime());
+                if (_timeClient->forceUpdate()) {
+                    Serial.println("[NTP] Zaman alindi (" + String(NTP_SUNUCULARI[_ntpServerIdx]) +
+                                   "): " + _timeClient->getFormattedTime());
+                } else {
+                    // Siradaki sunucuya gec: DNS cevap vermese bile IP'liler calisir.
+                    _ntpServerIdx = (_ntpServerIdx + 1) % NTP_SUNUCU_SAYISI;
+                    _timeClient->setPoolServerName(NTP_SUNUCULARI[_ntpServerIdx]);
                 }
             }
         } else {

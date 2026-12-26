@@ -42,5 +42,6 @@ private:
     wifi_power_t _txPower = WIFI_POWER_8_5dBm;
     uint32_t _lastReconnectAttempt = 0;
 
+    uint8_t _ntpServerIdx = 0;
     void setLed(bool on);
 };
