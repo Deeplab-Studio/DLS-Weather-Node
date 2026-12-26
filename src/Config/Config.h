@@ -10,7 +10,8 @@
 #define CFG_STATION_MAX  32
 #define CFG_ALIAS_MAX    32
 #define CFG_PIN_LEN      6
-#define CFG_INTERVAL_MIN 1
+// Sunucu 15 dakikanin altindaki gonderimleri 429 ile reddeder.
+#define CFG_INTERVAL_MIN 15
 #define CFG_INTERVAL_MAX 1440
 
 // Placeholder (fabrika) degerleri
